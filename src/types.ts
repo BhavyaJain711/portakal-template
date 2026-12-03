@@ -7,6 +7,10 @@
  * so one template adapts to any label size or printer.
  */
 
+import type { BarcodeRender } from "portakal-lite";
+
+export type { BarcodeRender };
+
 /** Physical print parameters, supplied at compile time (not stored in the template). */
 export interface PrintSpec {
   /** Label width */
@@ -59,6 +63,11 @@ export interface PrintSpec {
    * Per-element override via the text element's `charWidthFactor`.
    */
   charWidthFactor?: number;
+  /**
+   * ESC/POS only: printable characters per line (Font A). Defaults from the
+   * label width — 32 columns for 58 mm paper, 48 for 80 mm.
+   */
+  charsPerLine?: number;
 }
 
 /** A declarative, device-agnostic label template. */
@@ -154,6 +163,11 @@ export type TemplateElement =
       symbology?: string;
       /** Show human-readable text below the bars (default true). */
       showText?: boolean;
+      /**
+       * Emit the printer's native command or a raster image (default "native").
+       * Raster is the safe fallback where a firmware can't encode the symbol.
+       */
+      render?: BarcodeRender;
     }
   | {
       type: "qrcode";
@@ -163,6 +177,8 @@ export type TemplateElement =
       ecc?: "L" | "M" | "Q" | "H";
       /** Show human-readable text below the QR code (default false). */
       showText?: boolean;
+      /** Emit the printer's native command or a raster image (default "native"). */
+      render?: BarcodeRender;
     }
   | {
       type: "line";

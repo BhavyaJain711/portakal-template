@@ -1,9 +1,10 @@
 # portakal-template
 
 Percentage-layout label templates on top of [portakal-lite](https://github.com/bhavyajain711/portakal-lite).
-Declarative JSON template + data → TSC/TSPL2 + ZPL II printer-ready strings, with auto-scaling layout.
+Declarative JSON template + data → TSC/TSPL2 + ZPL II + ESC/POS printer-ready output, with auto-scaling layout.
 
 - **Device-agnostic** — the label size/DPI are supplied at compile time via `PrintSpec`, not stored in the template. One template adapts to any printer.
+- **Three dialects** — every template compiles to TSC/TSPL2, ZPL II **and** ESC/POS from the same resolved layout.
 - **Percentage rows/cells** — no font sizes; the engine measures cell bounds and auto-scales text, barcodes, and QR codes to fit.
 - **Repeat rows** — one row definition expands per array element, with proportional height scaling so fixed rows stay dominant.
 - **Zero dependencies** (beyond portakal-lite, itself zero-dep beyond etiket). Pure ESM, TypeScript-first.
@@ -49,13 +50,36 @@ const spec = { width: 65, height: 40, unit: "mm", dpi: 203, font0Mode: "points" 
 
 const result = compileTemplate(orderTemplate, data, { spec });
 
-result.tsc;  // TSC/TSPL2 command string
+result.tsc;  // TSC/TSPL2 byte stream (Uint8Array)
 result.zpl;  // ZPL II command string
+result.escpos; // ESC/POS byte stream (Uint8Array) — receipt printers
+result.escposText;   // display form with binary payloads elided (for a UI)
+result.escposEscape; // lossless '\x1B\x40…' — printf '%b' reproduces the bytes
 result.svg;  // SVG preview string (the exact layout that prints)
+result.svgEscpos; // ESC/POS receipt-style SVG preview
 result.layout; // resolved dot-space layout (debugging / custom use)
 ```
 
-Send `result.tsc` or `result.zpl` to your printer over TCP (port 9100), USB, or a spooler — the package only produces the string.
+Send `result.tsc`, `result.zpl` or `result.escpos` to your printer over TCP (port 9100), USB, or a spooler — the package only produces the output.
+
+### Barcodes and QR codes: native vs raster
+
+By default a barcode/QR element uses the printer's native command (`BARCODE`,
+`QRCODE`, `^BC`, `^BQ`, `GS k`, `GS ( k`). Set `render: "raster"` on the
+element to encode it on the host and send an image instead — larger, but it
+prints identically on every printer.
+
+```jsonc
+{ "type": "qrcode", "content": "https://ordyn.app/o/{{order.id}}", "render": "raster" }
+```
+
+This applies to all three dialects, so a template can mix native and raster
+symbols per element.
+
+> **Note:** ESC/POS is line-oriented, so an absolute label layout approximates
+> a receipt (text wraps to the cell width, geometry-only elements are skipped).
+> Use `spec.charsPerLine` to set the printable columns (default 32 for 58 mm,
+> 48 for 80 mm paper).
 
 ## Template schema
 
@@ -72,8 +96,8 @@ A template is rows stacked top→down; each row is cells laid left→right.
 Element types:
 
 - **text** — `content`, `font` (`"0"` default — scalable, or `"1"`–`"8"` fixed-pitch), `fontScale` (fixed fonts only, 1–10), `align` (`left|center|right`), `bold`, `reverse`, `wrap`, `charWidthFactor`
-- **barcode** — `content`, `symbology` (`code128` default, `code39`, `ean13`, `upca`, …), `showText`
-- **qrcode** — `content`, `ecc` (`L|M|Q|H`, default `M`)
+- **barcode** — `content`, `symbology` (`code128` default, `code39`, `ean13`, `upca`, …), `showText`, `render` (`native|raster`, default `native`)
+- **qrcode** — `content`, `ecc` (`L|M|Q|H`, default `M`), `render` (`native|raster`, default `native`)
 - **line** — `thickness`, `orientation` (`horizontal|vertical`)
 - **box** — `thickness`, `radius`, `child` (optional inner element)
 - **image** — `src` as a 1-bit bitmap descriptor `"width,height,byte,byte,..."` (dots)
@@ -111,7 +135,7 @@ auto-picks the largest multiplier that fits the cell; `fontScale` caps it):
 `fontScale` (1–10) sets the maximum multiplier; omit it to let the engine fill
 the cell height. It is ignored for font `"0"` (points-based).
 
-The `PrintSpec` supplies `width`, `height`, `unit`, `dpi`, `gap`, `margin`, `speed`, `density`, `direction`, `copies`, `font0Mode`, `charWidthFactor`. See the type definition for details.
+The `PrintSpec` supplies `width`, `height`, `unit`, `dpi`, `gap`, `margin`, `speed`, `density`, `direction`, `copies`, `font0Mode`, `charWidthFactor`, `charsPerLine`. See the type definition for details.
 
 ## Validation
 

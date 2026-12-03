@@ -326,6 +326,39 @@ describe("validateTemplate", () => {
     expect(result.warnings.some((w) => w.message.includes("ignored for font"))).toBe(true);
   });
 
+  it("accepts render native/raster on barcode and qrcode", () => {
+    const tpl: TemplateSchema = {
+      rows: [
+        {
+          heightPercent: 100,
+          cells: [
+            { widthPercent: 50, element: { type: "barcode", content: "123", render: "raster" } },
+            { widthPercent: 50, element: { type: "qrcode", content: "x", render: "native" } },
+          ],
+        },
+      ],
+    };
+    const result = validateTemplate(tpl);
+    expect(result.valid).toBe(true);
+    expect(result.errors).toEqual([]);
+  });
+
+  it("flags an invalid render value", () => {
+    const tpl: TemplateSchema = {
+      rows: [
+        {
+          heightPercent: 100,
+          cells: [{ widthPercent: 100, element: { type: "barcode", content: "123", render: "svg" } as any }],
+        },
+      ],
+    };
+    const result = validateTemplate(tpl);
+    expect(result.valid).toBe(false);
+    expect(result.errors).toEqual([
+      expect.objectContaining({ message: 'invalid render "svg" (expected native|raster)' }),
+    ]);
+  });
+
   it("accepts a column element whose items sum to 100", () => {
     const tpl: TemplateSchema = {
       rows: [

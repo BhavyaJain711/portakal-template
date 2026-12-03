@@ -42,11 +42,12 @@ describe("layoutText — independent x/y sizing", () => {
     expect(l.lineHeight).toBe(99);
   });
 
-  it("xSize is per-line dots per char, capped at 2× size", () => {
-    // "Hi" = 2 chars, cell 200 wide → xSize_raw = floor(200/2/8) = 12
-    // Capped at MAX_STRETCH(2) × size(8) = 16 → 12
+  it("xSize is per-line dots per char, capped by 2× size and the emit ceiling", () => {
+    // "Hi" = 2 chars, cell 200 wide → xSize_raw = floor(200/2/8) = 12.
+    // MAX_STRETCH × size = 16, but TSPL fonts stop at 10×, so 10 wins:
+    // aligning to 12 would target a width the printer cannot emit.
     const l = layoutText("Hi", cell(200, 100), { dpi: 203 });
-    expect(l.lines[0]!.xSize).toBe(12);
+    expect(l.lines[0]!.xSize).toBe(10);
   });
 
   it("xSize is independent of size (height)", () => {
@@ -200,10 +201,22 @@ describe("layoutText — fixed-pitch fonts 1-8 (multiplier)", () => {
 
 describe("layoutText — textScale", () => {
   it("textScale affects alignment positioning", () => {
-    const base = layoutText("Hi", cell(200, 100), { align: "center", dpi: 203 });
-    const stretched = layoutText("Hi", cell(200, 100), { align: "center", dpi: 203, textScale: 2 });
-    // textScale=2 doubles the text width estimate → center shifts left
+    // Narrow cell so xSize stays below the emit cap and textScale can widen
+    // the line: "Hi" at 2 chars × 8 dots → xSize 3 in a 60-dot cell.
+    const base = layoutText("Hi", cell(60, 100), { align: "center", dpi: 203 });
+    const stretched = layoutText("Hi", cell(60, 100), { align: "center", dpi: 203, textScale: 2 });
+    // textScale=2 widens the text → center shifts left.
     expect(stretched.lines[0]!.x).toBeLessThan(base.lines[0]!.x);
+  });
+
+  it("aligns using the multiplier that will actually be emitted", () => {
+    // Once xSize × textScale exceeds the 10× TSPL ceiling, the printer clamps.
+    // Alignment must use the same clamped value or the text drifts off-centre.
+    const l = layoutText("Hi", cell(200, 100), { align: "center", dpi: 203, textScale: 2 });
+    const xSize = l.lines[0]!.xSize;
+    const emitted = Math.min(10, Math.max(1, Math.round(xSize * 2)));
+    const textW = 2 * emitted * 8; // 2 chars × multiplier × 8-dot base
+    expect(l.lines[0]!.x).toBe(Math.floor((200 - textW) / 2));
   });
 
   it("textScale does not change size (height)", () => {

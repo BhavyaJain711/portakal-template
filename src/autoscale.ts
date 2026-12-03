@@ -26,6 +26,15 @@ export interface TextLine {
    *  - fonts "1"–"8": X multiplier (1–10) of the base dot width.
    */
   xSize: number;
+  /**
+   * The exact horizontal multiplier to emit for this line, already rounded and
+   * clamped to what both the printer and the cell can express.
+   *
+   * Callers must use this rather than re-deriving one from `xSize` ×
+   * `textScale`: a second derivation is what lets alignment and the emitted
+   * glyph width drift apart.
+   */
+  emitX: number;
 }
 
 /** Result of manual text layout: font "0" or a fixed-pitch dot font. */
@@ -66,15 +75,25 @@ interface FontMetrics {
 
 /**
  * Map a TSC font id to its sizing mode + base dot size.
- * Font "0" is scalable: its unit follows `font0Mode` (multiplier of fontBase
- * or points). Fonts "1"–"8" are fixed-pitch and always use integer multipliers
- * of their base dot size.
+ *
+ * `dotFont`, when supplied, means the target has no scalable-font concept at
+ * all: every glyph is that fixed cell times an integer magnifier. That is the
+ * case for ESC/POS (`GS !` on Font A), where neither the TSPL font id nor the
+ * `font0Mode` point/multiplier quirk applies — so both are ignored and sizing
+ * comes purely from the cell's dot size.
+ *
+ * Without `dotFont` the TSC rules apply: font "0" is scalable (unit follows
+ * `font0Mode`), fonts "1"–"8" are fixed-pitch integer multipliers.
  */
 function fontMetrics(
   font: TSCTextFont,
   font0Mode: "multiplier" | "points",
   fontBase: { width: number; height: number },
+  dotFont?: { w: number; h: number },
 ): FontMetrics {
+  if (dotFont) {
+    return { kind: "multiplier", baseW: dotFont.w, baseH: dotFont.h };
+  }
   if (font === "0") {
     return { kind: font0Mode, baseW: fontBase.width, baseH: fontBase.height };
   }
@@ -128,6 +147,18 @@ export function layoutText(
     charWidthFactor?: number;
     /** Horizontal stretch multiplier applied on top of xSize (default 1). */
     textScale?: number;
+    /**
+     * Fixed-pitch cell size in dots for the target printer, overriding the TSC
+     * table (e.g. ESC/POS Font A is 12×24). Sizes text for that device.
+     */
+    dotFont?: { w: number; h: number };
+    /**
+     * Largest magnifier the target can express. TSPL fixed fonts go to 10
+     * (`GS !` on ESC/POS stops at 8). Sizing must respect this ceiling or the
+     * printer clamps the glyphs while the alignment was computed for a larger
+     * line, leaving centered/right text visibly off.
+     */
+    maxMagnifier?: number;
   } = {},
 ): TextLayout {
   const {
@@ -139,7 +170,7 @@ export function layoutText(
     textScale = 1,
   } = opts;
   const mode = opts.font0Mode ?? "multiplier";
-  const metrics = fontMetrics(font, mode, opts.fontBase ?? defaultFontBase(dpi));
+  const metrics = fontMetrics(font, mode, opts.fontBase ?? defaultFontBase(dpi), opts.dotFont);
   const factor = opts.charWidthFactor ?? 0.5;
   const usableW = Math.max(1, bounds.width);
   const usableH = Math.max(1, bounds.height);
@@ -148,8 +179,12 @@ export function layoutText(
   const unitH = unitHeightDots(metrics, dpi);
   const unitW = unitWidthDots(metrics, dpi, factor);
   const maxUnits = clamp(Math.floor(usableH / unitH) || 1, 1, 100);
-  // Fixed fonts are capped at the multiplier limit (1–10) and fontScale.
-  const cap = metrics.kind === "multiplier" ? Math.min(10, clamp(opts.fontScale ?? 10, 1, 10)) : 100;
+  // Emitable magnifier ceiling. A multiplier target can only print whole
+  // multipliers: TSPL fonts 1–8 stop at 10, ESC/POS `GS !` at 8. Sizing AND
+  // alignment must respect it, or text is aligned for a line the printer
+  // cannot draw. Points mode (font "0") has no such ceiling.
+  const emitCap = metrics.kind === "multiplier" ? (opts.maxMagnifier ?? 10) : Infinity;
+  const cap = metrics.kind === "multiplier" ? Math.min(emitCap, clamp(opts.fontScale ?? 10, 1, 10)) : 100;
   const maxYSize = Math.min(maxUnits, cap);
 
   // ── Determine lines and final ySize ──────────────────────────────────
@@ -209,16 +244,39 @@ export function layoutText(
       text.length > 0
         ? Math.floor(usableW / (text.length * unitW))
         : size;
-    const xSize = text.length > 0 ? clamp(rawX, 1, MAX_STRETCH * size) : size;
+    const xSize = text.length > 0 ? clamp(rawX, 1, Math.min(emitCap, MAX_STRETCH * size)) : size;
 
-    // Text width in dots for alignment — xSize × unitW × textScale.
-    const charW = xSize * unitW * textScale;
+    // Text width in dots for alignment, plus the exact multiplier to emit.
+    //
+    // For a fixed-cell target (`dotFont`, i.e. ESC/POS) the multiplier is
+    // rounded and clamped to what the hardware AND the cell can express —
+    // `textScale` stretches an already-fitted xSize, so without the `fitW`
+    // clamp a 1.2× row pushes a full-width line off the edge, and aligning
+    // against a width the printer can't draw would mis-place it.
+    //
+    // TSC/ZPL keep their historical expressions verbatim so their byte output
+    // is untouched: fixed fonts 1–8 emit an integer 1–10, scalable font "0"
+    // passes the (possibly fractional) size straight through.
+    const roundedX = Math.round(xSize * textScale);
+    const fitW = text.length > 0 ? Math.floor(usableW / (text.length * unitW)) : emitCap;
+    let emitX: number;
+    let charW: number;
+    if (opts.dotFont) {
+      emitX = Math.min(emitCap, fitW, Math.max(1, roundedX));
+      charW = emitX * unitW;
+    } else if (metrics.kind === "multiplier") {
+      emitX = font !== "0" ? Math.max(1, Math.min(10, roundedX)) : roundedX;
+      charW = Math.min(emitCap, Math.max(1, roundedX)) * unitW;
+    } else {
+      emitX = roundedX;
+      charW = xSize * unitW * textScale;
+    }
     const tw = text.length * charW;
     let x = bounds.x;
     if (align === "center") x = bounds.x + Math.max(0, Math.floor((usableW - tw) / 2));
     else if (align === "right") x = bounds.x + Math.max(0, Math.floor(usableW - tw));
 
-    return { text, x: Math.round(x), y: Math.round(y0 + i * lineHeight), xSize };
+    return { text, x: Math.round(x), y: Math.round(y0 + i * lineHeight), xSize, emitX };
   });
 
   return { font, size, fontKind: metrics.kind, lineHeight, lines: positioned };

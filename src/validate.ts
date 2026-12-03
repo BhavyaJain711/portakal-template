@@ -34,6 +34,7 @@ function keyOf(v: AllowedVariable): string {
 const ALIGNS = new Set(["left", "center", "right"]);
 const ECCS = new Set(["L", "M", "Q", "H"]);
 const ORIENTATIONS = new Set(["horizontal", "vertical"]);
+const RENDERS = new Set(["native", "raster"]);
 const ELEMENT_TYPES = new Set(["text", "barcode", "qrcode", "line", "box", "column", "image", "space"]);
 /** TSC text fonts: "0" (scalable) or "1"–"8" (fixed-pitch dot fonts). */
 const FONTS = new Set(["0", "1", "2", "3", "4", "5", "6", "7", "8"]);
@@ -139,6 +140,9 @@ function validateElement(ctx: Ctx, el: TemplateElement | undefined, field: strin
       if (el.symbology !== undefined && !SYMBOLOGIES.has(el.symbology)) {
         addError(sub, `unknown symbology "${el.symbology}"`);
       }
+      if (el.render !== undefined && !RENDERS.has(el.render)) {
+        addError(sub, `invalid render "${el.render}" (expected native|raster)`);
+      }
       break;
     }
     case "qrcode": {
@@ -147,6 +151,9 @@ function validateElement(ctx: Ctx, el: TemplateElement | undefined, field: strin
       else validatePlaceholders(sub, el.content, "content");
       if (el.ecc !== undefined && !ECCS.has(el.ecc)) {
         addError(sub, `invalid ecc "${el.ecc}" (expected L|M|Q|H)`);
+      }
+      if (el.render !== undefined && !RENDERS.has(el.render)) {
+        addError(sub, `invalid render "${el.render}" (expected native|raster)`);
       }
       break;
     }

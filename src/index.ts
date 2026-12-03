@@ -13,13 +13,22 @@ export { TemplateError, interpolate, resolvePath, resolveTemplate, itemContext, 
 export type { ItemContext } from "./templating.js";
 export { layoutTemplate, toDots, validatePercentages } from "./layout.js";
 export type { Bounds, Layout } from "./layout.js";
-export { compileTemplate, buildLabel } from "./compile.js";
+export { compileTemplate, buildLabel, escposLayoutFor } from "./compile.js";
 export type { CompiledTemplate, CompileOptions } from "./compile.js";
 export { parseBitmap, bitmapToDescriptor } from "./image.js";
 export { scaleBarcode, scaleQr, layoutText } from "./autoscale.js";
 export type { ScaledBarcode, ScaledQr, TextLine, TextLayout } from "./autoscale.js";
-export { TSC_DOT_FONTS, type TSCTextFont } from "portakal-lite";
-export { formatTSCBytes, bytesToBase64, base64ToBytes, chunkBytes } from "portakal-lite";
+export { TSC_DOT_FONTS, type TSCTextFont, type BarcodeRender } from "portakal-lite";
+export {
+  formatTSCBytes,
+  formatESCPOSBytes,
+  toEscapeString,
+  fromEscapeString,
+  bytesToBase64,
+  base64ToBytes,
+  chunkBytes,
+  escpos,
+} from "portakal-lite";
 export { validateTemplate, extractPlaceholders } from "./validate.js";
 export type { ValidationIssue, ValidationResult, AllowedVariable } from "./validate.js";
 export type {
